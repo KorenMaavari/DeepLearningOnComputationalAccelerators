@@ -83,7 +83,15 @@ class Trainer(abc.ABC):
             #  - Use the train/test_epoch methods.
             #  - Save losses and accuracies in the lists above.
             # ====== YOUR CODE: ======
-            raise NotImplementedError()
+            train_result = self.train_epoch(dl_train, verbose=verbose, **kw)
+            test_result = self.test_epoch(dl_test, verbose=verbose, **kw)
+
+            # losses are per batch, accuracy per epoch
+            train_loss += train_result.losses
+            train_acc.append(train_result.accuracy)
+            test_loss += test_result.losses
+            test_acc.append(test_result.accuracy)
+            actual_num_epochs += 1
             # ========================
 
             # TODO:
@@ -94,11 +102,17 @@ class Trainer(abc.ABC):
             #    the checkpoints argument.
             if best_acc is None or test_result.accuracy > best_acc:
                 # ====== YOUR CODE: ======
-                raise NotImplementedError()
+                best_acc = test_result.accuracy
+                epochs_without_improvement = 0
+                if checkpoints is not None:
+                    self.save_checkpoint(checkpoints + ".pt")
                 # ========================
             else:
                 # ====== YOUR CODE: ======
-                raise NotImplementedError()
+                epochs_without_improvement += 1
+                if early_stopping is not None and epochs_without_improvement >= early_stopping:
+                    self._print(f"--- early stopping, no improvement for {epochs_without_improvement} epochs", verbose)
+                    break
                 # ========================
 
         return FitResult(actual_num_epochs, train_loss, train_acc, test_loss, test_acc)
@@ -257,7 +271,16 @@ class ClassifierTrainer(Trainer):
         #  - Update parameters
         #  - Classify and calculate number of correct predictions
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        self.optimizer.zero_grad()
+        scores = self.model(X)
+        loss = self.loss_fn(scores, y)
+        loss.backward()
+        self.optimizer.step()
+
+        # classify using the scores we already have
+        y_pred = self.model.classify_scores(scores.detach())
+        batch_loss = loss.item()
+        num_correct = int((y_pred == y).sum().item())
         # ========================
 
         return BatchResult(batch_loss, num_correct)
@@ -277,7 +300,10 @@ class ClassifierTrainer(Trainer):
             #  - Forward pass
             #  - Calculate number of correct predictions
             # ====== YOUR CODE: ======
-            raise NotImplementedError()
+            scores = self.model(X)
+            batch_loss = self.loss_fn(scores, y).item()
+            y_pred = self.model.classify_scores(scores)
+            num_correct = int((y_pred == y).sum().item())
             # ========================
 
         return BatchResult(batch_loss, num_correct)
@@ -286,7 +312,9 @@ class ClassifierTrainer(Trainer):
 class LayerTrainer(Trainer):
     def __init__(self, model, loss_fn, optimizer):
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        super().__init__(model)
+        self.loss_fn = loss_fn
+        self.optimizer = optimizer
         # ========================
 
     def train_batch(self, batch) -> BatchResult:
@@ -299,7 +327,21 @@ class LayerTrainer(Trainer):
         #  - Calculate number of correct predictions (make sure it's an int,
         #    not a tensor) as num_correct.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        #flatten the images to (N, 3*32*32)
+        X = X.reshape(X.shape[0], -1)
+
+        self.optimizer.zero_grad()
+        scores = self.model(X)
+        loss = self.loss_fn(scores, y)
+
+        # backward of the loss gives dL/dscores, then backward through the model
+        dout = self.loss_fn.backward()
+        self.model.backward(dout)
+        self.optimizer.step()
+
+        y_pred = torch.argmax(scores, dim=1)
+        num_correct = int((y_pred == y).sum())
+        loss = loss.item()
         # ========================
 
         return BatchResult(loss, num_correct)
@@ -309,7 +351,11 @@ class LayerTrainer(Trainer):
 
         # TODO: Evaluate the Layer model on one batch of data.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        X = X.reshape(X.shape[0], -1)
+        scores = self.model(X)
+        loss = self.loss_fn(scores, y).item()
+        y_pred = torch.argmax(scores, dim=1)
+        num_correct = int((y_pred == y).sum())
         # ========================
 
         return BatchResult(loss, num_correct)

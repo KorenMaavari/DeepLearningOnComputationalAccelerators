@@ -45,7 +45,22 @@ def mlp_experiment(
     #  Note: use print_every=0, verbose=False, plot=False where relevant to prevent
     #  output from this function.
     # ====== YOUR CODE: ======
-    raise NotImplementedError()
+    model = BinaryClassifier(
+        model=MLP(in_dim=2, dims=[width] * depth + [2], nonlins=["tanh"] * depth + ["none"]),
+        threshold=0.5,
+    )
+    loss_fn = torch.nn.CrossEntropyLoss()
+    # we tried relu/tanh and sgd/adam, tanh+adam was the most stable (with relu the width=2 nets sometimes got stuck)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01, weight_decay=0.001)
+    trainer = ClassifierTrainer(model, loss_fn, optimizer)
+
+    fit_res = trainer.fit(dl_train, dl_valid, num_epochs=n_epochs, print_every=0)
+    valid_acc = fit_res.test_acc[-1]
+
+    # choose the threshold on the validation set and then test with it
+    thresh = select_roc_thresh(model, *dl_valid.dataset.tensors, plot=False)
+    model.threshold = thresh
+    test_acc = trainer.test_epoch(dl_test, verbose=False).accuracy
     # ========================
     return model, thresh, valid_acc, test_acc
 

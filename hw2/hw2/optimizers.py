@@ -71,9 +71,10 @@ class VanillaSGD(Optimizer):
             # TODO: Implement the optimizer step.
             #  Update the gradient according to regularization and then
             #  update the parameters tensor.
-            # ====== YOUR CODE: ======
-            raise NotImplementedError()
-            # ========================
+            #the gradient of reg/2*||p||^2 is reg*p
+            dp = dp + self.reg * p
+            p -= self.learn_rate * dp
+
 
 
 class MomentumSGD(Optimizer):
@@ -90,21 +91,23 @@ class MomentumSGD(Optimizer):
         self.momentum = momentum
 
         # TODO: Add your own initializations as needed.
-        # ====== YOUR CODE: ======
-        raise NotImplementedError()
-        # ========================
+        # velocity for every parameter, starts from zero
+        self.velocities = [torch.zeros_like(p) for p, dp in self.params]
+
 
     def step(self):
-        for p, dp in self.params:
+        for i, (p, dp) in enumerate(self.params):
             if dp is None:
                 continue
 
             # TODO: Implement the optimizer step.
             # update the parameters tensor based on the velocity. Don't forget
             # to include the regularization term.
-            # ====== YOUR CODE: ======
-            raise NotImplementedError()
-            # ========================
+            dp = dp + self.reg * p
+            # v = momentum*v - lr*grad ,  p = p + v
+            self.velocities[i] = self.momentum * self.velocities[i] - self.learn_rate * dp
+            p += self.velocities[i]
+
 
 
 class RMSProp(Optimizer):
@@ -124,11 +127,12 @@ class RMSProp(Optimizer):
 
         # TODO: Add your own initializations as needed.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        # running average of the squared gradients (r), one for every parameter
+        self.r = [torch.zeros_like(p) for p, dp in self.params]
         # ========================
 
     def step(self):
-        for p, dp in self.params:
+        for i, (p, dp) in enumerate(self.params):
             if dp is None:
                 continue
 
@@ -137,5 +141,7 @@ class RMSProp(Optimizer):
             # average of it's previous gradients. Use it to update the
             # parameters tensor.
             # ====== YOUR CODE: ======
-            raise NotImplementedError()
+            dp = dp + self.reg * p
+            self.r[i] = self.decay * self.r[i] + (1 - self.decay) * dp * dp
+            p -= self.learn_rate * dp / torch.sqrt(self.r[i] + self.eps)
             # ========================

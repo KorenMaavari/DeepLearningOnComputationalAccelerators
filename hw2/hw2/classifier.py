@@ -22,7 +22,7 @@ class Classifier(nn.Module, ABC):
 
         # TODO: Add any additional initializations here, if you need them.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        
         # ========================
 
     def forward(self, x: Tensor) -> Tensor:
@@ -34,7 +34,7 @@ class Classifier(nn.Module, ABC):
 
         # TODO: Implement the forward pass, returning raw scores from the wrapped model.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        z = self.model(x)
         # ========================
         assert z.shape[0] == x.shape[0] and z.ndim == 2, "raw scores should be (N, C)"
         return z
@@ -46,9 +46,7 @@ class Classifier(nn.Module, ABC):
             samples.
         """
         # TODO: Calcualtes class scores for each sample.
-        # ====== YOUR CODE: ======
-        raise NotImplementedError()
-        # ========================
+        z = self.forward(x)
         return self.predict_proba_scores(z)
 
     def predict_proba_scores(self, z: Tensor) -> Tensor:
@@ -59,7 +57,7 @@ class Classifier(nn.Module, ABC):
         """
         # TODO: Calculate class probabilities for the input.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        return torch.softmax(z, dim=1)
         # ========================
 
     def classify(self, x: Tensor) -> Tensor:
@@ -96,7 +94,7 @@ class ArgMaxClassifier(Classifier):
         #  Classify each sample to one of C classes based on the highest score.
         #  Output should be a (N,) integer tensor.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        return torch.argmax(y_proba, dim=1).int()
         # ========================
 
 
@@ -128,7 +126,7 @@ class BinaryClassifier(Classifier):
         #  greater or equal to the threshold.
         #  Output should be a (N,) integer tensor.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        return (y_proba[:, self.positive_class] >= self.threshold).int()
         # ========================
 
 
@@ -177,7 +175,16 @@ def plot_decision_boundary_2d(
     #  plot a contour map.
     x1_grid, x2_grid, y_hat = None, None, None
     # ====== YOUR CODE: ======
-    raise NotImplementedError()
+    # grid a bit bigger than the data
+    x1_min, x1_max = x[:, 0].min().item() - 0.5, x[:, 0].max().item() + 0.5
+    x2_min, x2_max = x[:, 1].min().item() - 0.5, x[:, 1].max().item() + 0.5
+    x1_grid, x2_grid = torch.meshgrid(torch.arange(x1_min, x1_max, dx), torch.arange(x2_min, x2_max, dx), indexing="ij")
+
+    #classify every point of the grid
+    grid_points = torch.stack([x1_grid.flatten(), x2_grid.flatten()], dim=1)
+    with torch.no_grad():
+        y_hat = classifier.classify(grid_points)
+    y_hat = y_hat.reshape(x1_grid.shape)
     # ========================
 
     # Plot the decision boundary as a filled contour
@@ -211,7 +218,14 @@ def select_roc_thresh(
     fpr, tpr, thresh = None, None, None
     optimal_theresh_idx, optimal_thresh = None, None
     # ====== YOUR CODE: ======
-    raise NotImplementedError()
+    with torch.no_grad():
+        y_proba = classifier.predict_proba(x)
+    # score = probability of the positive class
+    fpr, tpr, thresh = roc_curve(y.numpy(), y_proba[:, classifier.positive_class].numpy())
+
+    # best threshold = the point closest to (0,1) (fpr=0, tpr=1)
+    optimal_thresh_idx = (fpr ** 2 + (1 - tpr) ** 2).argmin()
+    optimal_thresh = float(thresh[optimal_thresh_idx])
     # ========================
 
     if plot:

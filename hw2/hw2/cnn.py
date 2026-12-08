@@ -80,7 +80,20 @@ class CNN(nn.Module):
         #  Note: If N is not divisible by P, then N mod P additional
         #  CONV->ACTs should exist at the end, without a POOL after them.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        conv_params = dict(self.conv_params)
+        if "kernel_size" not in conv_params:
+            # default: 3x3 that keeps the size
+            conv_params["kernel_size"] = 3
+            conv_params["padding"] = 1
+
+        prev_channels = in_channels
+        for i in range(len(self.channels)):
+            layers.append(nn.Conv2d(prev_channels, self.channels[i], **conv_params))
+            layers.append(ACTIVATIONS[self.activation_type](**self.activation_params))
+            prev_channels = self.channels[i]
+            #pool after every P convs
+            if (i + 1) % self.pool_every == 0:
+                layers.append(POOLINGS[self.pooling_type](**self.pooling_params))
 
         # ========================
         seq = nn.Sequential(*layers)
@@ -95,7 +108,13 @@ class CNN(nn.Module):
         rng_state = torch.get_rng_state()
         try:
             # ====== YOUR CODE: ======
-            raise NotImplementedError()
+            # pass a zero image through the conv part and count the outputs
+            # (eval + no_grad so batchnorm/dropout dont change anything)
+            self.feature_extractor.eval()
+            with torch.no_grad():
+                out = self.feature_extractor(torch.zeros(1, *self.in_size))
+            self.feature_extractor.train()
+            return out.numel()
             # ========================
         finally:
             torch.set_rng_state(rng_state)
@@ -109,7 +128,11 @@ class CNN(nn.Module):
         #  - The last Linear layer should have an output dim of out_classes.
         mlp: MLP = None
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        nonlins = []
+        for h in self.hidden_dims:
+            nonlins.append(ACTIVATIONS[self.activation_type](**self.activation_params))
+        nonlins.append("none")
+        mlp = MLP(self._n_features(), [*self.hidden_dims, self.out_classes], nonlins)
         # ========================
         return mlp
 
@@ -119,7 +142,9 @@ class CNN(nn.Module):
         #  return class scores.
         out: Tensor = None
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        features = self.feature_extractor(x)
+        features = features.reshape(features.shape[0], -1)
+        out = self.mlp(features)
         # ========================
         return out
 
@@ -179,14 +204,34 @@ class ResidualBlock(nn.Module):
         #  - Don't create layers which you don't use! This will prevent
         #    correct comparison in the test.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        main_layers = []
+        prev_channels = in_channels
+        for i in range(len(channels)):
+            k = kernel_sizes[i]
+            # padding k//2 keeps the size (k is odd)
+            main_layers.append(nn.Conv2d(prev_channels, channels[i], kernel_size=k, padding=k // 2, bias=True))
+            #no dropout/bn/relu after the last conv
+            if i < len(channels) - 1:
+                if dropout > 0:
+                    main_layers.append(nn.Dropout2d(dropout))
+                if batchnorm:
+                    main_layers.append(nn.BatchNorm2d(channels[i]))
+                main_layers.append(ACTIVATIONS[activation_type](**activation_params))
+            prev_channels = channels[i]
+        self.main_path = nn.Sequential(*main_layers)
+
+        if in_channels != channels[-1]:
+            # 1x1 conv to fix the number of channels
+            self.shortcut_path = nn.Sequential(nn.Conv2d(in_channels, channels[-1], kernel_size=1, bias=False))
+        else:
+            self.shortcut_path = nn.Sequential()
         # ========================
 
     def forward(self, x: Tensor):
         # TODO: Implement the forward pass. Save the main and residual path to `out`.
         out: Tensor = None
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = self.main_path(x) + self.shortcut_path(x)
         # ========================
         out = torch.relu(out)
         return out
@@ -226,7 +271,13 @@ class ResidualBottleneckBlock(ResidualBlock):
         #  Initialize the base class in the right way to produce the bottleneck block
         #  architecture.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        # 1x1 down to inner_channels[0], the inner convs, then 1x1 back up to in_out_channels
+        super().__init__(
+            in_channels=in_out_channels,
+            channels=[inner_channels[0]] + list(inner_channels) + [in_out_channels],
+            kernel_sizes=[1] + list(inner_kernel_sizes) + [1],
+            **kwargs,
+        )
         # ========================
 
 
@@ -272,7 +323,35 @@ class ResNet(CNN):
         #  - Use bottleneck blocks if requested and if the number of input and output
         #    channels match for each group of P convolutions.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        P = self.pool_every
+        prev_channels = in_channels
+        for start in range(0, len(self.channels), P):
+            group = list(self.channels[start:start + P])
+            if self.bottleneck and prev_channels == group[-1] and len(group) > 2:
+                block = ResidualBottleneckBlock(
+                    in_out_channels=prev_channels,
+                    inner_channels=group[1:-1],
+                    inner_kernel_sizes=[3] * len(group[1:-1]),
+                    batchnorm=self.batchnorm,
+                    dropout=self.dropout,
+                    activation_type=self.activation_type,
+                    activation_params=self.activation_params,
+                )
+            else:
+                block = ResidualBlock(
+                    in_channels=prev_channels,
+                    channels=group,
+                    kernel_sizes=[3] * len(group),
+                    batchnorm=self.batchnorm,
+                    dropout=self.dropout,
+                    activation_type=self.activation_type,
+                    activation_params=self.activation_params,
+                )
+            layers.append(block)
+            prev_channels = group[-1]
+            # pool only after a full group of P (not after the leftover convs)
+            if len(group) == P:
+                layers.append(POOLINGS[self.pooling_type](**self.pooling_params))
         # ========================
         seq = nn.Sequential(*layers)
         return seq

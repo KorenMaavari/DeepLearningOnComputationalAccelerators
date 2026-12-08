@@ -82,7 +82,7 @@ class LeakyReLU(Layer):
 
         # TODO: Implement the LeakyReLU operation.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = torch.max(x, self.alpha * x)
         # ========================
 
         self.grad_cache["x"] = x
@@ -97,7 +97,10 @@ class LeakyReLU(Layer):
 
         # TODO: Implement gradient w.r.t. the input x
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        #derivative is 1 where x>0 and alpha otherwise
+        relu_grad = torch.ones_like(x)
+        relu_grad[x <= 0] = self.alpha
+        dx = dout * relu_grad
         # ========================
 
         return dx
@@ -116,7 +119,7 @@ class ReLU(LeakyReLU):
 
     def __init__(self):
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        super().__init__(alpha=0)
         # ========================
 
     def __repr__(self):
@@ -142,7 +145,8 @@ class Sigmoid(Layer):
         # TODO: Implement the Sigmoid function.
         #  Save whatever you need into grad_cache.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = 1 / (1 + torch.exp(-x))
+        self.grad_cache["out"] = out
         # ========================
 
         return out
@@ -155,7 +159,9 @@ class Sigmoid(Layer):
 
         # TODO: Implement gradient w.r.t. the input x
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = self.grad_cache["out"]
+        # s'(x) = s(x)*(1-s(x))
+        dx = dout * out * (1 - out)
         # ========================
 
         return dx
@@ -183,7 +189,9 @@ class TanH(Layer):
         # TODO: Implement the tanh function.
         #  Save whatever you need into grad_cache.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        # tanh(x) = 2*sigmoid(2x) - 1 , this way exp doesnt overflow to inf/inf
+        out = 2 / (1 + torch.exp(-2 * x)) - 1
+        self.grad_cache["out"] = out
         # ========================
 
         return out
@@ -196,7 +204,8 @@ class TanH(Layer):
 
         # TODO: Implement gradient w.r.t. the input x
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = self.grad_cache["out"]
+        dx = dout * (1 - out ** 2)
         # ========================
 
         return dx
@@ -224,7 +233,8 @@ class Linear(Layer):
         # Initialize the weights to zero-mean gaussian noise with a standard
         # deviation of `wstd`. Init bias to zero.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        self.w = torch.randn(out_features, in_features) * wstd
+        self.b = torch.zeros(out_features)
         # ========================
 
         # These will store the gradients
@@ -244,7 +254,7 @@ class Linear(Layer):
 
         # TODO: Compute the affine transform
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = x @ self.w.T + self.b
         # ========================
 
         self.grad_cache["x"] = x
@@ -263,7 +273,10 @@ class Linear(Layer):
         #   - db, the gradient of the loss with respect to b
         #  Note: You should ACCUMULATE gradients in dw and db.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        # y = xW^T + b  ->  dx = dout*W , dw = dout^T*x , db = sum of dout over the batch
+        dx = dout @ self.w
+        self.dw += dout.T @ x
+        self.db += dout.sum(dim=0)
         # ========================
 
         return dx
@@ -304,7 +317,10 @@ class CrossEntropyLoss(Layer):
         # TODO: Compute the cross entropy loss using the last formula from the
         #  notebook (i.e. directly using the class scores).
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        # the score of the correct class for each sample
+        x_y = x[torch.arange(N), y]
+        log_sum_exp = torch.log(torch.sum(torch.exp(x), dim=1))
+        loss = torch.mean(-x_y + log_sum_exp)
         # ========================
 
         self.grad_cache["x"] = x
@@ -323,7 +339,10 @@ class CrossEntropyLoss(Layer):
 
         # TODO: Calculate the gradient w.r.t. the input x.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        #softmax, and minus 1 in the place of the correct class.  /N because we took the mean
+        softmax = torch.exp(x) / torch.sum(torch.exp(x), dim=1, keepdim=True)
+        softmax[torch.arange(N), y] -= 1
+        dx = dout * softmax / N
         # ========================
 
         return dx
@@ -347,7 +366,14 @@ class Dropout(Layer):
         #  Notice that contrary to previous layers, this layer behaves
         #  differently a according to the current training_mode (train/test).
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        if self.training_mode and self.p > 0:
+            # keep with prob 1-p and divide by 1-p (inverted dropout), so in test mode we do nothing
+            mask = (torch.rand_like(x) >= self.p).to(x.dtype) / (1 - self.p)
+            out = x * mask
+        else:
+            mask = None
+            out = x
+        self.grad_cache["mask"] = mask
         # ========================
 
         return out
@@ -355,7 +381,11 @@ class Dropout(Layer):
     def backward(self, dout):
         # TODO: Implement the dropout backward pass.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        mask = self.grad_cache["mask"]
+        if mask is None:
+            dx = dout
+        else:
+            dx = dout * mask
         # ========================
 
         return dx
@@ -382,7 +412,9 @@ class Sequential(Layer):
         # TODO: Implement the forward pass by passing each layer's output
         #  as the input of the next.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        out = x
+        for layer in self.layers:
+            out = layer(out, **kw)
         # ========================
 
         return out
@@ -394,7 +426,9 @@ class Sequential(Layer):
         #  Each layer's input gradient should be the previous layer's output
         #  gradient. Behold the backpropagation algorithm in action!
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        din = dout
+        for layer in reversed(self.layers):
+            din = layer.backward(din)
         # ========================
 
         return din
@@ -403,9 +437,9 @@ class Sequential(Layer):
         params = []
 
         # TODO: Return the parameter tuples from all layers.
-        # ====== YOUR CODE: ======
-        raise NotImplementedError()
-        # ========================
+        for layer in self.layers:
+            params += layer.params()
+
 
         return params
 
@@ -462,7 +496,21 @@ class MLP(Layer):
 
         # TODO: Build the MLP architecture as described.
         # ====== YOUR CODE: ======
-        raise NotImplementedError()
+        if activation == "relu":
+            act_class = ReLU
+        elif activation == "sigmoid":
+            act_class = Sigmoid
+        else:
+            raise ValueError("unknown activation " + activation)
+
+        dims = [in_features] + list(hidden_features)
+        for i in range(len(dims) - 1):
+            layers.append(Linear(dims[i], dims[i+1], **kw))
+            layers.append(act_class())
+            if dropout > 0:
+                layers.append(Dropout(p=dropout))
+        # last layer gives the class scores, no activation
+        layers.append(Linear(dims[-1], num_classes, **kw))
         # ========================
 
         self.sequence = Sequential(*layers)
