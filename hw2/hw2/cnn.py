@@ -356,3 +356,101 @@ class ResNet(CNN):
         seq = nn.Sequential(*layers)
         return seq
 
+
+class YourBlock(nn.Module):
+    """
+    Residual block for YourCNN: (conv -> batchnorm -> activation) for each conv, where
+    the last activation comes after adding the skip connection.
+    """
+
+    def __init__(self, in_channels, channels, dropout, activation_type, activation_params):
+        super().__init__()
+        layers = []
+        prev_channels = in_channels
+        for i, c in enumerate(channels):
+            # no bias because batchnorm already has one
+            layers.append(nn.Conv2d(prev_channels, c, kernel_size=3, padding=1, bias=False))
+            layers.append(nn.BatchNorm2d(c))
+            if i < len(channels) - 1:
+                layers.append(ACTIVATIONS[activation_type](**activation_params))
+            prev_channels = c
+        if dropout > 0:
+            layers.append(nn.Dropout2d(dropout))
+        self.main_path = nn.Sequential(*layers)
+
+        if in_channels != channels[-1]:
+            # 1x1 conv to fix the number of channels
+            self.shortcut_path = nn.Sequential(
+                nn.Conv2d(in_channels, channels[-1], kernel_size=1, bias=False),
+                nn.BatchNorm2d(channels[-1]),
+            )
+        else:
+            self.shortcut_path = nn.Sequential()
+        self.activation = ACTIVATIONS[activation_type](**activation_params)
+
+    def forward(self, x: Tensor):
+        return self.activation(self.main_path(x) + self.shortcut_path(x))
+
+
+class YourCNN(CNN):
+    """
+    Our custom network for experiment 2. Differences from ResNet above:
+    - A skip connection every few convs (block_size) and not one skip per pool_every
+      convs, so the skips stay short also when the network is deep.
+    - Batchnorm after every conv.
+    - Global average pooling before the MLP, so it has much fewer parameters.
+    - Dropout inside the blocks and before the MLP.
+    """
+
+    def __init__(
+        self,
+        in_size,
+        out_classes,
+        channels,
+        pool_every,
+        hidden_dims,
+        block_size: int = 3,
+        dropout: float = 0.1,
+        mlp_dropout: float = 0.2,
+        pooling_params: dict = None,
+        **kwargs,
+    ):
+        """
+        See arguments of CNN.
+        :param block_size: Max number of convs in each residual block.
+        :param dropout: Dropout2d probability at the end of each residual block.
+        :param mlp_dropout: Dropout probability before the MLP.
+        """
+        self.block_size = block_size
+        self.dropout = dropout
+        self.mlp_dropout = mlp_dropout
+        if not pooling_params:
+            pooling_params = dict(kernel_size=2)
+        super().__init__(
+            in_size, out_classes, channels, pool_every, hidden_dims,
+            pooling_params=pooling_params, **kwargs
+        )
+
+    def _make_feature_extractor(self):
+        layers = []
+        prev_channels = self.in_size[0]
+        P = self.pool_every
+        for start in range(0, len(self.channels), P):
+            group = list(self.channels[start:start + P])
+            # split the P convs of the group into short residual blocks
+            for i in range(0, len(group), self.block_size):
+                block_channels = group[i:i + self.block_size]
+                layers.append(
+                    YourBlock(
+                        prev_channels, block_channels, self.dropout,
+                        self.activation_type, self.activation_params,
+                    )
+                )
+                prev_channels = block_channels[-1]
+            if len(group) == P:
+                layers.append(POOLINGS[self.pooling_type](**self.pooling_params))
+
+        layers.append(nn.AdaptiveAvgPool2d(1))
+        if self.mlp_dropout > 0:
+            layers.append(nn.Dropout(self.mlp_dropout))
+        return nn.Sequential(*layers)
