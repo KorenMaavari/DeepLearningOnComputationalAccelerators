@@ -388,53 +388,100 @@ So the skip connections work like a "highway" for the gradient: every layer gets
 part5_q1 = r"""
 **Your answer:**
 
+**1.** In our runs more depth did not help. The best test accuracy of each run was:
 
-Write your answer using **markdown** and $\LaTeX$:
-```python
-# A code block
-a = 2
-```
-An equation: $e^{i\pi} -1 = 0$
+| | L=2 | L=4 | L=8 | L=16 |
+|---|---|---|---|---|
+| K=32 | 71.7% | 72.1% | 63.8% | 10.2% |
+| K=64 | 72.7% | 72.0% | 10.2% | 10.2% |
 
+The best depths were L=2 and L=4.
+We think small depth worked best because these networks are easy to train. The gradient passes through only a few layers so the first layers also learn fast. A deeper network can describe more complex functions but this only helps if the training works. With L=8 and K=32 the network did learn but it was slower and it stopped at a lower accuracy.
+L=2 and L=4 also had overfitting. The train accuracy was above 90% but the test accuracy was only about 72%.
+
+**2.** Yes. L=16 was not trainable for both values of K and L=8 was not trainable for K=64. In these runs the accuracy stayed near 10% and the loss stayed at about 2.303. This is $\ln(10)$ which is the loss of a random guess between 10 classes.
+The cause is probably vanishing gradients. In backprop the gradient is multiplied by a term from each layer. When these terms are small the gradient gets smaller with every layer and almost nothing reaches the first layers. We checked the gradient of the first conv layer before training with K=32. It was about $2 \cdot 10^{-2}$ for L=2 and only about $5 \cdot 10^{-8}$ for L=16. The signal also gets weak in the forward pass so the deep network gives almost the same output for every image.
+
+Two things that we think can help:
+
+1. **Skip connections** (resiuals). The gradient gets a short path around the conv layers so it can reach the first layers.
+2. **Batch normalization** after the conv layers. It keeps the values of each layer in a normal range so the signal and the gradient do not shrink so fast.
 """
 
 part5_q2 = r"""
 **Your answer:**
 
+we got :
 
-Write your answer using **markdown** and $\LaTeX$:
-```python
-# A code block
-a = 2
-```
-An equation: $e^{i\pi} -1 = 0$
+| | K=32 | K=64 | K=128 |
+|---|---|---|---|
+| L=2 | 71.9% | 72.8% | 70.3% |
+| L=4 | 71.8% | 71.8% | 74.5% |
+| L=8 | 64.3% | 10.2% | 10.2% |
 
+We can see that for both L=2 and L=4 the results almost do not improve when we increase K. The only small gain is for L=4 with K=128 (74.5%).
+
+Interestingly we can see that for L=8 only K=32 was able to train. With K=64 and K=128 the accuracy stayed near 10% which is like a random guess. So more filters did not help the deep network. We think this is because K makes each layer wider but the gradient still has to pass through the same number of layers (width doesnt solve the problem).
+
+**Compared to experiment 1.1:** There we changed the depth and here we changed the number of filters. The depth had a much bigger effect. Going from L=4 to L=8 lowered the accuracy by about 8% for K=32 and made the training fail for K=64. Changing K for L=2 and L=4 changed the accuracy by less than 3%. In both experiments the small depths (L=2 and L=4) worked best.
 """
 
 part5_q3 = r"""
 **Your answer:**
 
+we got :
 
-Write your answer using **markdown** and $\LaTeX$:
-```python
-# A code block
-a = 2
-```
-An equation: $e^{i\pi} -1 = 0$
+| K=64-128-256 | L=2 | L=3 | L=4 |
+|---|---|---|---|
+| number of conv layers | 6 | 9 | 12 |
+| best test accuracy | 77.5% | 72.3% | 10.2% |
 
+We can see that the results get worse when we increase L.
+
+The best was L=2 with 77.5% which is better than all the runs in experiments 1.1 and 1.2. We think this is because the number of filters grows along the network. The first layers learn simple features like edges and the deeper layers have more filters to combine them into more complex features. Here we also used 3 poolings and not 2 so this may also be part of the reason.
+
+L=3 was able to train but it learned slower and got a lower accuracy. L=4 did not train at all and stayed near 10% like a random guess. We think this is again because of vanishing gradients like in experiment 1.1 since it has 12 conv layers and no skip connections. So growing the number of filters can improve the accuracy but it does not solve the problem of depth.
 """
 
 part5_q4 = r"""
 **Your answer:**
 
+we got :
 
-Write your answer using **markdown** and $\LaTeX$:
-```python
-# A code block
-a = 2
-```
-An equation: $e^{i\pi} -1 = 0$
+| K=32 | L=8 | L=16 | L=32 |
+|---|---|---|---|
+| ResNet (1.4) | 76.8% | 76.0% | 73.3% |
+| CNN (1.1) | 63.8% | 10.2% | - |
 
+| K=64-128-256 | L=2 | L=4 | L=8 |
+|---|---|---|---|
+| ResNet (1.4) | 78.0% | 77.9% | 72.3% |
+| CNN (1.3) | 77.5% | 10.2% | - |
+
+We can see that all the ResNet runs were able to train even with 32 conv layers. We think this is because the skip connections give the gradient a short path to the first layers so it does not vanish like in the regular CNN.
+
+**Compared to experiment 1.1:** With K=32 and L=16 the CNN did not train at all and the ResNet got 76.0%. For L=8 the ResNet was also better by 13%. Here the ResNet used 4 poolings and the CNN used 2 so the skip connections are not the only difference.
+
+**Compared to experiment 1.3:** For L=2 the results are almost the same (78.0% and 77.5%). For L=4 the CNN failed and the ResNet got 77.9%. So the skip connections help mostly when the network is deep.
+
+More depth still did not improve the accuracy. The deepest ResNets learned slower and got lower results. For L=32 the accuracy was still going up when we stopped after 40 epochs so more training may help.
+"""
+
+part5_q5 = r"""
+**Your answer:**
+
+In YourCNN we added the 2 improvements that we mentioned before in question 1 which are skip connections and batch normalization. We put a skip connection every 3 conv layers so the skips stay short also in a deep network and batch normalization after every conv layer. We also added dropout and at the end we used average pooling before the MLP so it has fewer parameters.
+
+We also changed the training. We used random crops and flips of the train images and SGD with a learning rate that goes up and then down. We trained for 60 epochs on all the train images. We chose these settings on 5000 images from the train set and not on the test set.
+
+we got :
+
+| K=32-64-128 | L=3 | L=6 | L=9 | L=12 |
+|---|---|---|---|---|
+| number of conv layers | 9 | 18 | 27 | 36 |
+| test accuracy | 93.0% | 93.5% | 94.2% | 93.9% |
+
+We can see that all the depths were able to train even with 36 conv layers. In experiment 1 the best result was 78.0% and the CNN failed in some runs with 8 layers and in all runs with 12 layers or more. When we trained YourCNN with the settings of experiment 1 it got 87.0%. So the network helped and the better training helped too.
 """
 
 
