@@ -122,7 +122,44 @@ def cnn_experiment(
     #   for you automatically.
     fit_res = None
     # ====== YOUR CODE: ======
-    raise NotImplementedError()
+    if isinstance(device, str):
+        device = torch.device(device)
+
+    dl_train = DataLoader(ds_train, batch_size=bs_train, shuffle=True)
+    dl_test = DataLoader(ds_test, batch_size=bs_test, shuffle=False)
+
+    channels = [k for k in filters_per_layer for _ in range(layers_per_block)]
+    in_size = ds_train[0][0].shape
+    num_classes = 10
+
+    # any extra model options (e.g. batchnorm, dropout for resnet) come from kw.
+    # pooling needs a kernel size, default to 2x2 (halves H and W each time)
+    model_kw = dict(pooling_params=dict(kernel_size=2))
+    model_kw.update(kw)
+    model = ArgMaxClassifier(
+        model=model_cls(
+            in_size=in_size,
+            out_classes=num_classes,
+            channels=channels,
+            pool_every=pool_every,
+            hidden_dims=hidden_dims,
+            **model_kw,
+        )
+    )
+
+    loss_fn = torch.nn.CrossEntropyLoss()
+    # adam with L2 regularization (weight decay) given by reg
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=reg)
+    trainer = ClassifierTrainer(model, loss_fn, optimizer, device)
+
+    fit_res = trainer.fit(
+        dl_train,
+        dl_test,
+        num_epochs=epochs,
+        checkpoints=None if checkpoints is None else str(checkpoints),
+        early_stopping=early_stopping,
+        max_batches=batches,
+    )
     # ========================
 
     save_experiment(run_name, out_dir, cfg, fit_res)
@@ -259,6 +296,7 @@ def parse_cli():
         default="cnn",
         help="Which model instance to create",
     )
+
 
     parsed = p.parse_args()
 
