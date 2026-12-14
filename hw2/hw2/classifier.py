@@ -136,7 +136,7 @@ def plot_decision_boundary_2d(
     y: Tensor,
     dx: float = 0.1,
     ax: Optional[plt.Axes] = None,
-    cmap=plt.cm.get_cmap("coolwarm"),
+    cmap=plt.get_cmap("coolwarm"),
 ):
     """
     Plots a decision boundary of a classifier based on two input features.

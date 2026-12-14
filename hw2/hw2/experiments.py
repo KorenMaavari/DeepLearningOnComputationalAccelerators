@@ -11,7 +11,7 @@ from torchvision.datasets import CIFAR10
 
 from cs236781.train_results import FitResult
 
-from .cnn import CNN, ResNet
+from .cnn import CNN, ResNet, YourCNN
 from .mlp import MLP
 from .training import ClassifierTrainer
 from .classifier import ArgMaxClassifier, BinaryClassifier, select_roc_thresh
@@ -22,7 +22,23 @@ MODEL_TYPES = {
     ###
     "cnn": CNN,
     "resnet": ResNet,
+    "ycn": YourCNN,
 }
+
+
+class ScheduledTrainer(ClassifierTrainer):
+    """
+    ClassifierTrainer that also updates the learning rate after every batch.
+    """
+
+    def __init__(self, model, loss_fn, optimizer, scheduler, device=None):
+        super().__init__(model, loss_fn, optimizer, device)
+        self.scheduler = scheduler
+
+    def train_batch(self, batch):
+        res = super().train_batch(batch)
+        self.scheduler.step()
+        return res
 
 
 def mlp_experiment(
@@ -86,6 +102,11 @@ def cnn_experiment(
     hidden_dims=[1024],
     model_type="cnn",
     # You can add extra configuration for your experiments here
+    # (the defaults keep the behavior of experiment 1)
+    augment=False,
+    optimizer_type="adam",
+    one_cycle=False,
+    num_workers=0,
     **kw,
 ):
     """
@@ -102,7 +123,15 @@ def cnn_experiment(
     cfg = locals()
 
     tf = torchvision.transforms.ToTensor()
-    ds_train = CIFAR10(root=DATA_DIR, download=True, train=True, transform=tf)
+    tf_train = tf
+    if augment:
+        # random shift and flip, only for the training images
+        tf_train = torchvision.transforms.Compose([
+            torchvision.transforms.RandomCrop(32, padding=4),
+            torchvision.transforms.RandomHorizontalFlip(),
+            tf,
+        ])
+    ds_train = CIFAR10(root=DATA_DIR, download=True, train=True, transform=tf_train)
     ds_test = CIFAR10(root=DATA_DIR, download=True, train=False, transform=tf)
 
     if not device:
@@ -122,7 +151,62 @@ def cnn_experiment(
     #   for you automatically.
     fit_res = None
     # ====== YOUR CODE: ======
-    raise NotImplementedError()
+    if isinstance(device, str):
+        device = torch.device(device)
+
+    dl_train = DataLoader(
+        ds_train, batch_size=bs_train, shuffle=True, num_workers=num_workers
+    )
+    dl_test = DataLoader(
+        ds_test, batch_size=bs_test, shuffle=False, num_workers=num_workers
+    )
+
+    channels = [k for k in filters_per_layer for _ in range(layers_per_block)]
+    in_size = ds_train[0][0].shape
+    num_classes = 10
+
+    # any extra model options (e.g. batchnorm, dropout for resnet) come from kw.
+    # pooling needs a kernel size, default to 2x2 (halves H and W each time)
+    model_kw = dict(pooling_params=dict(kernel_size=2))
+    model_kw.update(kw)
+    model = ArgMaxClassifier(
+        model=model_cls(
+            in_size=in_size,
+            out_classes=num_classes,
+            channels=channels,
+            pool_every=pool_every,
+            hidden_dims=hidden_dims,
+            **model_kw,
+        )
+    )
+
+    loss_fn = torch.nn.CrossEntropyLoss()
+    # L2 regularization (weight decay) given by reg
+    if optimizer_type == "sgd":
+        optimizer = torch.optim.SGD(
+            model.parameters(), lr=lr, weight_decay=reg, momentum=0.9, nesterov=True
+        )
+    else:
+        optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=reg)
+
+    if one_cycle:
+        # lr goes up to the given lr and then down to almost 0 at the last epoch
+        scheduler = torch.optim.lr_scheduler.OneCycleLR(
+            optimizer, max_lr=lr, total_steps=epochs * min(batches, len(dl_train)),
+            pct_start=0.2,
+        )
+        trainer = ScheduledTrainer(model, loss_fn, optimizer, scheduler, device)
+    else:
+        trainer = ClassifierTrainer(model, loss_fn, optimizer, device)
+
+    fit_res = trainer.fit(
+        dl_train,
+        dl_test,
+        num_epochs=epochs,
+        checkpoints=None if checkpoints is None else str(checkpoints),
+        early_stopping=early_stopping,
+        max_batches=batches,
+    )
     # ========================
 
     save_experiment(run_name, out_dir, cfg, fit_res)
@@ -258,6 +342,20 @@ def parse_cli():
         choices=MODEL_TYPES.keys(),
         default="cnn",
         help="Which model instance to create",
+    )
+
+    # # Extra configuration for experiment 2
+    sp_exp.add_argument(
+        "--augment", action="store_true", help="Random crop and flip of train images"
+    )
+    sp_exp.add_argument(
+        "--optimizer-type", choices=["adam", "sgd"], default="adam", help="Optimizer"
+    )
+    sp_exp.add_argument(
+        "--one-cycle", action="store_true", help="Use a one-cycle learning rate schedule"
+    )
+    sp_exp.add_argument(
+        "--num-workers", type=int, default=0, help="Processes for loading the data"
     )
 
     parsed = p.parse_args()
